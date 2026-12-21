@@ -1357,8 +1357,7 @@ fun SettingsScreen(
                                     }
                                     Spacer(Modifier.width(12.dp))
                                     Column {
-                                        Text(
-                                            text = "Meoify",
+                                        Text(text = "Musi-Floss",
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.ExtraBold,
                                         )
@@ -2424,11 +2423,11 @@ private fun DeveloperCard(onOpen: (String) -> Unit) {
         )
         SocialRow(
             label = "Buy me a chai",
-            value = "buymeachaii.pages.dev",
+            value = "t.me/modzone01",
             icon = Icons.Filled.LocalCafe,
             brandColor = MaterialTheme.colorScheme.tertiaryContainer,
             iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
-            onClick = { onOpen("https://buymeachaii.pages.dev") },
+            onClick = { onOpen("https://t.me/modzone01") },
         )
     }
 }
@@ -2512,7 +2511,7 @@ private fun DonateCard(
             Spacer(Modifier.width(12.dp))
             Column {
                 Text(
-                    text = "Support Meoify",
+                    text = "Support Musi-Floss",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.ExtraBold,
                 )
