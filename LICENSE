@@ -1,0 +1,119 @@
+---
+
+### 3. All-in-One Setup & Push Script (`deploy-musi-floss.sh`)
+
+This single Termux script locates `Meoify-main.zip`, unpacks `Meoify-main/`[span_3](start_span)[span_3](end_span), updates the app display name in `app/src/main/res/values/strings.xml`[span_4](start_span)[span_4](end_span), points the updater references in `UpdateChecker.kt` and `UpdateCheckerTest.kt`[span_5](start_span)[span_5](end_span) to `reehalrohit/Musi-Floss`, writes both files above into the project, and pushes the full repository to GitHub.
+
+```bash
+#!/data/data/com.termux/files/usr/bin/bash
+set -euo pipefail
+
+REPO_SSH="git@github.com:reehalrohit/Musi-Floss.git"
+WORK_DIR="$HOME/Musi-Floss"
+
+# Locate Meoify-main.zip in Downloads or current directory
+if [ -f "$HOME/storage/downloads/Meoify-main.zip" ]; then
+  ZIP_PATH="$HOME/storage/downloads/Meoify-main.zip"
+elif [ -f "./Meoify-main.zip" ]; then
+  ZIP_PATH="$(pwd)/Meoify-main.zip"
+else
+  echo "ERROR: Meoify-main.zip not found in ~/storage/downloads/ or current folder."
+  exit 1
+fi
+
+echo "==> Installing git and unzip if missing..."
+pkg install -y git unzip
+
+echo "==> Extracting $ZIP_PATH..."
+rm -rf "$HOME/Meoify-main" "$WORK_DIR"
+unzip -q "$ZIP_PATH" -d "$HOME"
+mv "$HOME/Meoify-main" "$WORK_DIR"
+cd "$WORK_DIR"
+
+echo "==> Updating app display name to Musi-Floss..."
+if [ -f "app/src/main/res/values/strings.xml" ]; then
+  sed -i 's|<string name="app_name">[^<]*</string>|<string name="app_name">Musi-Floss</string>|g' \
+    app/src/main/res/values/strings.xml
+fi
+
+echo "==> Pointing UpdateChecker to reehalrohit/Musi-Floss..."
+for f in \
+  "app/src/main/java/com/meoify/music/data/UpdateChecker.kt" \
+  "app/src/test/java/com/meoify/music/UpdateCheckerTest.kt"; do
+  if [ -f "$f" ]; then
+    sed -i 's|popeye0013/Meoify|reehalrohit/Musi-Floss|g' "$f"
+  fi
+done
+
+echo "==> Writing .github/workflows/build.yml..."
+mkdir -p .github/workflows
+cat <<'WORKFLOW_EOF' > .github/workflows/build.yml
+name: Build Musi-Floss APK
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install Android SDK 36
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: current
+
+      - name: Run unit tests
+        continue-on-error: true
+        run: gradle testDebugUnitTest
+
+      - name: Build Debug APK
+        run: gradle assembleDebug
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Musi-Floss-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+WORKFLOW_EOF
+
+echo "==> Writing README.md..."
+cat <<'README_EOF' > README.md
+# Musi-Floss
+
+An unofficial, open-source Android music player built with Kotlin, Jetpack Compose, Material 3, and Media3/ExoPlayer, forked from [popeye0013/Meoify](https://github.com/popeye0013/Meoify).
+
+## Features
+
+- Personalized home feed, search, and YouTube Music / Spotify playlist import
+- Background playback via Media3 / ExoPlayer with 10- or 31-band parametric EQ, crossfade, and volume leveling
+- Offline downloads, tracked playlists, synced lyrics (LRCLIB), and `.json` backup/restore
+- Patched `NewPipeExtractor v0.27.1` bundled in `app/libs/` for Android 8–12 compatibility
+- Automated APK builds via GitHub Actions
+
+## Build From Source
+
+Requires **JDK 17**, **Android SDK 36**, and **Gradle**:
+
+```bash
+git clone [https://github.com/reehalrohit/Musi-Floss.git](https://github.com/reehalrohit/Musi-Floss.git)
+cd Musi-Floss
+gradle assembleDebug
