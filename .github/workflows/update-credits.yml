@@ -4,18 +4,18 @@ on:
   workflow_dispatch:
     inputs:
       upi_id:
-        description: "Your UPI ID (e.g. yourname@okaxis or yourname@pnb)"
+        description: "Your UPI ID (e.g. reehalrohit-1@okhdfcbank or reehalrohit-1@okhdfcbank)"
         required: true
         type: string
       upi_payee_name:
         description: "Payee name shown in UPI apps"
         required: true
-        default: "Rohit Reehal"
+        default: "Rohit"
         type: string
       developer_name:
         description: "Name shown under Behind the Code"
         required: true
-        default: "Rohit Reehal"
+        default: "Rohit"
         type: string
       github_username:
         description: "Your GitHub username"
