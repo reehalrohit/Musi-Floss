@@ -1,0 +1,145 @@
+name: Update Credits, Links & UPI
+
+on:
+  workflow_dispatch:
+    inputs:
+      upi_id:
+        description: "Your UPI ID (e.g. yourname@okaxis or yourname@pnb)"
+        required: true
+        type: string
+      upi_payee_name:
+        description: "Payee name shown in UPI apps"
+        required: true
+        default: "Rohit Reehal"
+        type: string
+      developer_name:
+        description: "Name shown under Behind the Code"
+        required: true
+        default: "Rohit Reehal"
+        type: string
+      github_username:
+        description: "Your GitHub username"
+        required: true
+        default: "reehalrohit"
+        type: string
+      repo_name:
+        description: "Your GitHub repository name"
+        required: true
+        default: "Musi-Floss"
+        type: string
+      telegram_username:
+        description: "Your Telegram username/channel (without @)"
+        required: true
+        default: "modzone01"
+        type: string
+      support_link_domain:
+        description: "Replacement link for buymeachaii.pages.dev (without https://)"
+        required: true
+        default: "t.me/modzone01"
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  update-credits:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Musi-Floss
+        uses: actions/checkout@v4
+
+      - name: Update credits, source links, Telegram, and UPI
+        env:
+          UPI_ID: ${{ inputs.upi_id }}
+          UPI_NAME: ${{ inputs.upi_payee_name }}
+          DEV_NAME: ${{ inputs.developer_name }}
+          GH_USER: ${{ inputs.github_username }}
+          REPO_NAME: ${{ inputs.repo_name }}
+          TG_USER: ${{ inputs.telegram_username }}
+          SUPPORT_DOMAIN: ${{ inputs.support_link_domain }}
+        run: |
+          python3 - <<'PYEOF'
+          import os, re, urllib.parse
+          from pathlib import Path
+
+          upi_id = os.environ["UPI_ID"].strip()
+          upi_name = os.environ["UPI_NAME"].strip()
+          dev_name = os.environ["DEV_NAME"].strip()
+          gh_user = os.environ["GH_USER"].strip().lstrip("@")
+          repo_name = os.environ["REPO_NAME"].strip()
+          tg_user = os.environ["TG_USER"].strip().lstrip("@")
+          support_domain = os.environ["SUPPORT_DOMAIN"].strip().removeprefix("https://").removeprefix("http://")
+          upi_name_encoded = urllib.parse.quote(upi_name)
+
+          targets = [
+              Path("app/src/main/java/com/meoify/music/data/model/DeveloperInfo.kt"),
+              Path("app/src/main/java/com/meoify/music/ui/screens/settings/SettingsScreen.kt"),
+              Path("app/src/main/java/com/meoify/music/data/UpdateChecker.kt"),
+              Path("app/src/test/java/com/meoify/music/UpdateCheckerTest.kt"),
+          ]
+
+          upi_value_pattern = re.compile(
+              r'(?i)(\b[a-z0-9_]*(?:upi|vpa|donate_id)[a-z0-9_]*\s*=\s*")([^"$]+)(")'
+          )
+          upi_uri_pa_pattern = re.compile(r'(upi://pay\?[^"\']*?\bpa=)([^&"\'$]+)')
+          upi_uri_pn_pattern = re.compile(r'(upi://pay\?[^"\']*?\bpn=)([^&"\'$]+)')
+          generic_upi_literal = re.compile(
+              r'"([a-zA-Z0-9._-]{2,}@(?:ok(?:hdfcbank|icici|axis|sbi)|ybl|ibl|axl|paytm|upi|apl|pnb|sbi|icici|hdfcbank|kotak|airtel|jio|fampay|fam|indus|federal|barodampay|waicici|wahdfcbank|wasbi|waaxis|ptaxis|pthdfc|ptsbi|ptyes))"'
+          )
+
+          for path in targets:
+              if not path.exists():
+                  print(f"Skipping missing file: {path}")
+                  continue
+
+              original = path.read_text(encoding="utf-8")
+              text = original
+
+              # 1. Source repo & GitHub profile (replace repo path before profile path)
+              text = text.replace("popeye0013/Meoify", f"{gh_user}/{repo_name}")
+              text = text.replace("github.com/popeye0013", f"github.com/{gh_user}")
+
+              # 2. Telegram & secondary support link
+              text = text.replace("t.me/popeye0013", f"t.me/{tg_user}")
+              text = text.replace("buymeachaii.pages.dev", support_domain)
+
+              # 3. Developer name & handle
+              text = text.replace("Akash S Lal", dev_name)
+              text = text.replace("@popeye0013", f"@{gh_user}")
+
+              # 4. Support & About display labels (safe UI string replacements)
+              text = text.replace("Support Meoify", f"Support {repo_name}")
+              text = re.sub(r'Text\(\s*(text\s*=\s*)?"Meoify"', rf'Text(\1"{repo_name}"', text)
+
+              # 5. UPI ID & payee name
+              text = upi_value_pattern.sub(rf'\g<1>{upi_id}\g<3>', text)
+              text = upi_uri_pa_pattern.sub(rf'\g<1>{upi_id}', text)
+              text = upi_uri_pn_pattern.sub(rf'\g<1>{upi_name_encoded}', text)
+              text = generic_upi_literal.sub(f'"{upi_id}"', text)
+
+              if text != original:
+                  path.write_text(text, encoding="utf-8")
+                  print(f"Updated: {path}")
+              else:
+                  print(f"No matches changed in: {path}")
+
+          dev_file = Path("app/src/main/java/com/meoify/music/data/model/DeveloperInfo.kt")
+          if dev_file.exists():
+              print("\n--- Resulting DeveloperInfo.kt ---")
+              print(dev_file.read_text(encoding="utf-8"))
+          PYEOF
+
+      - name: Show diff & commit changes
+        run: |
+          git diff --stat
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+          else
+            git commit -m "Update credits, repo links, Telegram, and UPI for Musi-Floss"
+            git push origin main
+          fi
+          
