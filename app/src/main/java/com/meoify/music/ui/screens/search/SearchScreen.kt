@@ -1,0 +1,953 @@
+package com.meoify.music.ui.screens.search
+
+import android.app.Activity
+import android.content.Intent
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.rounded.Mood
+import androidx.compose.material.icons.rounded.NewReleases
+import androidx.compose.material.icons.rounded.Podcasts
+import androidx.compose.material.icons.rounded.SearchOff
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.meoify.music.MeoifyApplication
+import com.meoify.music.data.model.SearchResults
+import com.meoify.music.data.model.UiState
+import com.meoify.music.data.remote.YTMusicParser.SearchFilter
+import com.meoify.music.ui.components.ArtistCard
+import com.meoify.music.ui.components.MediaCard
+import com.meoify.music.ui.components.ShimmerBox
+import com.meoify.music.ui.components.TrackCard
+import com.meoify.music.ui.components.connectedGridItemShape
+import com.meoify.music.ui.components.connectedHorizontalItemShape
+import com.meoify.music.ui.components.connectedVerticalItemShape
+import com.meoify.music.ui.navigation.LocalAppActions
+import com.meoify.music.ui.navigation.LocalBottomContentInset
+import com.meoify.music.ui.navigation.LocalPlayerState
+import com.meoify.music.ui.navigation.LocalLibrary
+import com.meoify.music.ui.viewmodel.SearchViewModel
+
+@Composable
+fun SearchScreen(
+    pendingSearch: String?,
+    onConsumedPending: () -> Unit,
+    onBack: () -> Unit = {},
+) {
+    val app = LocalContext.current.applicationContext as MeoifyApplication
+    val container = app.container
+    val viewModel: SearchViewModel = viewModel(factory = object : androidx.lifecycle.ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T =
+            SearchViewModel(container.repository, container.library) as T
+    })
+    val query by viewModel.query.collectAsStateWithLifecycle()
+    val filter by viewModel.filter.collectAsStateWithLifecycle()
+    val suggestions by viewModel.suggestions.collectAsStateWithLifecycle()
+    val results by viewModel.results.collectAsStateWithLifecycle()
+    val library = LocalLibrary.current
+    val actions = LocalAppActions.current
+    val focusRequester = remember { FocusRequester() }
+    var searchFocused by remember { mutableStateOf(false) }
+
+    val voiceSearch = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                ?.trim()
+            if (!spoken.isNullOrBlank()) viewModel.runSearch(spoken)
+        }
+    }
+
+    fun startVoiceSearch() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Search YouTube Music")
+        }
+        val launched = runCatching { voiceSearch.launch(intent) }.isSuccess
+        if (!launched) actions.showSnackbar("Voice search isn't available on this device")
+    }
+
+    LaunchedEffect(pendingSearch) {
+        if (pendingSearch != null) {
+            if (pendingSearch.isBlank()) {
+                // Opened from the Settings search button: put the caret in the
+                // field so the keyboard is ready without a second tap. The
+                // small delay lets the screen transition finish first.
+                kotlinx.coroutines.delay(120)
+                runCatching { focusRequester.requestFocus() }
+            } else {
+                viewModel.runSearch(pendingSearch)
+            }
+            onConsumedPending()
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        SearchHeader(
+            query = query,
+            onQueryChange = viewModel::setQuery,
+            onSearch = { viewModel.runSearch() },
+            onClear = viewModel::clear,
+            onBack = onBack,
+            onVoice = ::startVoiceSearch,
+            focusRequester = focusRequester,
+            onFocusChanged = { searchFocused = it },
+        )
+
+        FilterRow(
+            filter = filter,
+            onFilterChange = viewModel::setFilter,
+        )
+
+        when {
+            query.isBlank() -> BrowseAll(
+                recentSearches = library.recentSearches,
+                showRecent = searchFocused,
+                onSearch = { viewModel.runSearch(it) },
+                onRemoveRecent = actions.removeRecentSearch,
+                onClearRecent = actions.clearRecentSearches,
+            )
+
+            shouldShowSuggestions(query, results, suggestions) -> Suggestions(
+                query = query.trim(),
+                suggestions = suggestions,
+                onPick = { viewModel.runSearch(it) },
+            )
+
+            else -> SearchResultsBody(
+                filter = filter,
+                results = results,
+                query = query,
+                onRetry = { viewModel.runSearch() },
+            )
+        }
+    }
+}
+
+private fun shouldShowSuggestions(
+    query: String,
+    results: UiState<SearchResults>,
+    suggestions: List<String>,
+): Boolean {
+    if (query.isBlank()) return false
+    val committedQuery = (results as? UiState.Success)?.value?.query.orEmpty()
+    return query.trim() != committedQuery && (suggestions.isNotEmpty() || results !is UiState.Loading)
+}
+
+@Composable
+private fun SearchHeader(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onSearch: () -> Unit,
+    onClear: () -> Unit,
+    onBack: () -> Unit,
+    onVoice: () -> Unit,
+    focusRequester: FocusRequester,
+    onFocusChanged: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Surface(
+            onClick = onBack,
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = Modifier.size(46.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        TextField(
+            value = query,
+            onValueChange = onQueryChange,
+            placeholder = {
+                Text("Search", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            },
+            leadingIcon = {
+                Icon(
+                    Icons.Filled.Search,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            trailingIcon = {
+                if (query.isNotBlank()) {
+                    IconButton(onClick = onClear) {
+                        Icon(Icons.Filled.Close, contentDescription = "Clear search")
+                    }
+                }
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(50),
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+                cursorColor = MaterialTheme.colorScheme.primary,
+            ),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+            modifier = Modifier
+                .weight(1f)
+                .focusRequester(focusRequester)
+                .onFocusChanged { onFocusChanged(it.isFocused) },
+        )
+        Spacer(Modifier.width(10.dp))
+        Surface(
+            onClick = onVoice,
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = Modifier.size(46.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    Icons.Filled.Mic,
+                    contentDescription = "Search by voice",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilterRow(
+    filter: SearchFilter,
+    onFilterChange: (SearchFilter) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        SearchFilter.entries.forEachIndexed { idx, option ->
+            SearchChip(
+                label = when (option) {
+                    SearchFilter.SONGS -> "Tracks"
+                    SearchFilter.ALBUMS -> "Albums"
+                    SearchFilter.ARTISTS -> "Artists"
+                    SearchFilter.PLAYLISTS -> "Playlists"
+                },
+                selected = filter == option,
+                shape = connectedHorizontalItemShape(
+                    index = idx,
+                    count = SearchFilter.entries.size,
+                    outer = 20.dp,
+                    inner = 6.dp,
+                ),
+                onClick = { onFilterChange(option) },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SearchChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(50),
+) {
+    Surface(
+        onClick = onClick,
+        shape = shape,
+        color = if (selected) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        modifier = modifier,
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = if (selected) {
+                    MaterialTheme.colorScheme.onPrimary
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun BrowseAll(
+    recentSearches: List<String>,
+    showRecent: Boolean,
+    onSearch: (String) -> Unit,
+    onRemoveRecent: (String) -> Unit,
+    onClearRecent: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val genres = listOf(
+        "Pop" to scheme.primary,
+        "Rock" to scheme.tertiary,
+        "Hip-Hop" to scheme.secondary,
+        "Lo-Fi" to scheme.primary,
+        "Electronic" to scheme.tertiary,
+        "Indie" to scheme.secondary,
+        "R&B" to scheme.primary,
+        "Bollywood" to scheme.tertiary,
+        "Jazz" to scheme.secondary,
+        "Metal" to scheme.primary,
+        "Acoustic" to scheme.tertiary,
+        "Chill" to scheme.secondary,
+        "Anime" to scheme.primary,
+        "Classical" to scheme.tertiary,
+    )
+
+    LazyColumn(
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = 10.dp,
+            bottom = 28.dp + LocalBottomContentInset.current,
+        ),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        if (showRecent && recentSearches.isNotEmpty()) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Recent searches",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = onClearRecent) { Text("Clear all") }
+                }
+            }
+            items(recentSearches.size, key = { idx -> recentSearches[idx] }) { idx ->
+                val recent = recentSearches[idx]
+                val recentShape = connectedVerticalItemShape(idx, recentSearches.size, outer = 18.dp, inner = 6.dp)
+                Surface(
+                    onClick = { onSearch(recent) },
+                    shape = recentShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Filled.History,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(17.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            text = recent,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(
+                            onClick = { onRemoveRecent(recent) },
+                            modifier = Modifier.size(32.dp),
+                        ) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = "Remove $recent",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                }
+            }
+            item { Spacer(Modifier.height(4.dp)) }
+        }
+
+        item {
+            Row(
+                modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Filled.Explore,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "Browse",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+            }
+        }
+
+        item {
+            val actions = LocalAppActions.current
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    ExploreCategoryCard(
+                        title = "New releases",
+                        subtitle = "Fresh drops",
+                        icon = Icons.Rounded.NewReleases,
+                        iconBg = scheme.primaryContainer,
+                        iconTint = scheme.onPrimaryContainer,
+                        shape = connectedGridItemShape(0, 0, 2, 2, outer = 22.dp, inner = 6.dp),
+                        onClick = {
+                            actions.openBrowse("FEmusic_new_releases", null, "New releases", "Fresh drops")
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    ExploreCategoryCard(
+                        title = "Charts",
+                        subtitle = "Top trending",
+                        icon = Icons.AutoMirrored.Rounded.TrendingUp,
+                        iconBg = scheme.tertiaryContainer,
+                        iconTint = scheme.onTertiaryContainer,
+                        shape = connectedGridItemShape(0, 1, 2, 2, outer = 22.dp, inner = 6.dp),
+                        onClick = {
+                            actions.openBrowse("FEmusic_charts", null, "Charts", "Top trending")
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    ExploreCategoryCard(
+                        title = "Moods & genres",
+                        subtitle = "Every vibe",
+                        icon = Icons.Rounded.Mood,
+                        iconBg = scheme.secondaryContainer,
+                        iconTint = scheme.onSecondaryContainer,
+                        shape = connectedGridItemShape(1, 0, 2, 2, outer = 22.dp, inner = 6.dp),
+                        onClick = {
+                            actions.openBrowse("FEmusic_moods_and_genres", null, "Moods & genres", "Every vibe")
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    ExploreCategoryCard(
+                        title = "Podcasts",
+                        subtitle = "Shows & talk",
+                        icon = Icons.Rounded.Podcasts,
+                        iconBg = scheme.primaryContainer,
+                        iconTint = scheme.primary,
+                        shape = connectedGridItemShape(1, 1, 2, 2, outer = 22.dp, inner = 6.dp),
+                        onClick = {
+                            actions.openBrowse("FEmusic_podcasts", null, "Podcasts", "Shows & talk")
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+
+        item {
+            Text(
+                text = "Genres & moods",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
+            )
+        }
+
+        val genreRows = genres.chunked(2)
+        items(genreRows.size) { rowIdx ->
+            val row = genreRows[rowIdx]
+            val actions = LocalAppActions.current
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                row.forEachIndexed { colIdx, (genre, accent) ->
+                    GenreTile(
+                        label = genre,
+                        accent = accent,
+                        shape = connectedGridItemShape(rowIdx, colIdx, genreRows.size, 2, outer = 18.dp, inner = 6.dp),
+                        onClick = {
+                            actions.openBrowse("mood:$genre", null, genre, "Moods & genres")
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExploreCategoryCard(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    iconBg: Color,
+    iconTint: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(20.dp),
+) {
+    Surface(
+        onClick = onClick,
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(iconBg),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(21.dp),
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Column {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GenreTile(
+    label: String,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(16.dp),
+) {
+    Surface(
+        onClick = onClick,
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = modifier.height(54.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(5.dp)
+                    .height(26.dp)
+                    .padding(start = 0.dp)
+                    .clip(RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp))
+                    .background(accent),
+            )
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun Suggestions(query: String, suggestions: List<String>, onPick: (String) -> Unit) {
+    LazyColumn(
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = 10.dp,
+            bottom = 16.dp + LocalBottomContentInset.current,
+        ),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        item {
+            Surface(
+                onClick = { onPick(query) },
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Outlined.Search,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = "Search for “$query”",
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        items(suggestions) { suggestion ->
+            Surface(
+                onClick = { onPick(suggestion) },
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Filled.Search,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(19.dp),
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = suggestion,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchResultsBody(
+    filter: SearchFilter,
+    results: UiState<SearchResults>,
+    query: String,
+    onRetry: () -> Unit,
+) {
+    val actions = LocalAppActions.current
+    val currentTrackId = LocalPlayerState.current.track?.id
+    Box(modifier = Modifier.fillMaxSize()) {
+        when (results) {
+            UiState.Loading -> {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    repeat(7) {
+                        ShimmerBox(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(68.dp)
+                                .clip(RoundedCornerShape(18.dp)),
+                        )
+                    }
+                }
+            }
+
+            is UiState.Error -> {
+                Box(
+                    modifier = Modifier.fillMaxSize().padding(24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Icon(
+                                Icons.Rounded.SearchOff,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(34.dp),
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                text = results.message,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(Modifier.height(14.dp))
+                            Surface(
+                                onClick = onRetry,
+                                shape = RoundedCornerShape(50),
+                                color = MaterialTheme.colorScheme.primary,
+                            ) {
+                                Text(
+                                    text = "Try again",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            is UiState.Success -> {
+                val data = results.value
+                val isEmpty = data.tracks.isEmpty() && data.albums.isEmpty() &&
+                    data.artists.isEmpty() && data.playlists.isEmpty()
+                if (isEmpty) {
+                    Box(
+                        Modifier.fillMaxSize().padding(24.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(24.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Icon(
+                                    Icons.Rounded.SearchOff,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(34.dp),
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                Text(
+                                    "No results for “$query”",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                    return@Box
+                }
+
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = LocalBottomContentInset.current),
+                ) {
+                    when (filter) {
+                        SearchFilter.SONGS -> itemsIndexed(
+                            items = data.tracks,
+                            // Search can return the same video twice; include the
+                            // position so every row keeps its own click target.
+                            key = { index, track -> "${track.id}#$index" },
+                        ) { idx, track ->
+                            TrackCard(
+                                track = track,
+                                isCurrent = currentTrackId == track.id,
+                                onClick = {
+                                    actions.playFromSearch(track, data.tracks.drop(idx + 1))
+                                },
+                                onMoreClick = { actions.openTrackMenu(track, null) },
+                            )
+                        }
+
+                        SearchFilter.ALBUMS -> items(data.albums.chunked(2)) { row ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                row.forEach { card ->
+                                    Surface(
+                                        shape = RoundedCornerShape(20.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        MediaCard(
+                                            card = card,
+                                            onClick = { actions.openAlbum(card.id) },
+                                            modifier = Modifier.padding(8.dp),
+                                            width = null,
+                                        )
+                                    }
+                                }
+                                if (row.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                        }
+
+                        SearchFilter.PLAYLISTS -> items(data.playlists.chunked(2)) { row ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                row.forEach { card ->
+                                    Surface(
+                                        shape = RoundedCornerShape(20.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        MediaCard(
+                                            card = card,
+                                            onClick = { actions.openPlaylist(card.id) },
+                                            modifier = Modifier.padding(8.dp),
+                                            width = null,
+                                        )
+                                    }
+                                }
+                                if (row.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                        }
+
+                        SearchFilter.ARTISTS -> items(data.artists.chunked(2)) { row ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                row.forEach { card ->
+                                    Surface(
+                                        shape = RoundedCornerShape(20.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        ArtistCard(
+                                            card = card,
+                                            onClick = { actions.openArtist(card.id) },
+                                            modifier = Modifier.padding(8.dp),
+                                        )
+                                    }
+                                }
+                                if (row.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                    item { Spacer(Modifier.height(24.dp)) }
+                }
+            }
+        }
+    }
+}

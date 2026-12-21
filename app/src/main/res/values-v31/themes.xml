@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.App.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/splash_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_avd</item>
+        <item name="windowSplashScreenAnimationDuration">1000</item>
+        <item name="postSplashScreenTheme">@style/Theme.Meoify</item>
+    </style>
+
+    <!-- Android 12+ splash that follows the wallpaper-derived Material You
+         palette instead of the fixed brand red. The platform accent color is
+         the same source Material 3's dynamic schemes use. -->
+    <style name="Theme.App.Starting.Dynamic" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@android:color/system_accent1_600</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_avd_dynamic</item>
+        <item name="windowSplashScreenAnimationDuration">1000</item>
+        <item name="postSplashScreenTheme">@style/Theme.Meoify</item>
+    </style>
+</resources>
