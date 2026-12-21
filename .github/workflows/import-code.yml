@@ -1,0 +1,57 @@
+name: Import Musi-Floss Source
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import-source:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Musi-Floss
+        uses: actions/checkout@v4
+
+      - name: Fetch upstream Meoify files
+        run: |
+          git clone --depth 1 https://github.com/popeye0013/Meoify.git /tmp/meoify-src
+
+          rm -rf app docs tools
+          cp -r /tmp/meoify-src/app .
+          cp -r /tmp/meoify-src/docs .
+          cp -r /tmp/meoify-src/tools .
+          cp /tmp/meoify-src/build.gradle.kts .
+          cp /tmp/meoify-src/settings.gradle.kts .
+          cp /tmp/meoify-src/gradle.properties .
+          cp /tmp/meoify-src/CHANGELOG.md .
+          cp /tmp/meoify-src/.gitignore .
+
+      - name: Apply Musi-Floss display name and updater links
+        run: |
+          if [ -f "app/src/main/res/values/strings.xml" ]; then
+            sed -i 's|<string name="app_name">[^<]*</string>|<string name="app_name">Musi-Floss</string>|g' \
+              app/src/main/res/values/strings.xml
+          fi
+
+          for f in \
+            "app/src/main/java/com/meoify/music/data/UpdateChecker.kt" \
+            "app/src/test/java/com/meoify/music/UpdateCheckerTest.kt"; do
+            if [ -f "$f" ]; then
+              sed -i 's|popeye0013/Meoify|reehalrohit/Musi-Floss|g' "$f"
+            fi
+          done
+
+      - name: Commit and push files to main
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+          else
+            git commit -m "Import Android source files for Musi-Floss"
+            git push origin main
+          fi
+          
